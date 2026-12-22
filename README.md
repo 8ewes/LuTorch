@@ -16,18 +16,18 @@ An independent, modular neural network framework built from scratch in Luau, des
 
 ```lua
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local NN = require(ReplicatedStorage.LuTorch.NeuralNetwork)
+local NN = require(ReplicatedStorage.LuTorch.NeuralNetwork) --everything held here so coding feels like PyTorch!
 
 local model = NN.Sequential({
     NN.Linear(2, 8),
     NN.LeakyReLU(),
     NN.Linear(8, 1),
-}, 0.01) --Neural network architecture, followed with the learning rate at the end.
+}, 0.01) --neural network architecture, followed with the learning rate at the end.
 
--- Forward propagation
+--forward propagation
 local output = model:forward({1, 2})
 
--- Backpropagation and parameter optimization
+--backpropagation and parameter optimization
 NN.MSELoss(model, {3})
 ```
 
