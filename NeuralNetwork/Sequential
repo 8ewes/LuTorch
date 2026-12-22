@@ -1,0 +1,77 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+const Linear = require(ReplicatedStorage.LuTorch.NeuralNetwork.Layers.Linear)
+const ReLU = require(ReplicatedStorage.LuTorch.NeuralNetwork.Layers.ReLU)
+const GarbageCollector = require(ReplicatedStorage.LuTorch.GarbageCollector)
+
+local sequential = {}
+sequential.__index = sequential
+
+export type Sequential = typeof(sequential)
+
+function sequential.new(layers : {any}, learningrate : number)
+	--assert(layers, "Layers must exist")
+	--assert(learningrate)
+	
+	local self = setmetatable({}, sequential)
+	self.layers = layers
+	
+	self.layeroutputs = {
+		
+	}
+	self.lastinput = nil
+	self.lastoutput = nil
+	
+	self.learningrate = learningrate or 0.01
+	
+	return self
+end
+
+function sequential:Destroy()
+	for _,layer in self.layers do
+		layer:Destroy()
+	end
+	GarbageCollector.clean(self)
+end
+
+function sequential:forward(input : {number}, train : boolean)
+	if train == nil then train = true end
+	
+	local output = input
+	
+	for i,obj in self.layers do
+		output = obj:calculate(output, train)
+		if train then
+			self.layeroutputs[i] = output
+		end
+	end
+	
+	if train then
+		self.lastinput = input
+		self.lastoutput = output
+	end
+	return output
+end
+
+
+function sequential:backward(target : {number})
+	local gradients = {}
+	for i=1,#self.lastoutput do
+		table.insert(gradients, self.lastoutput[i] - target[i])
+	end
+	
+	for i=#self.layers, 1, -1 do
+		local layer = self.layers[i]
+		gradients = layer:backward(gradients)
+	end
+	
+	for _,layer in self.layers do
+		if layer.neurons then
+			for _,neuron in layer.neurons do
+				neuron:step(self.learningrate)
+			end
+		end
+	end
+end
+
+return sequential :: Sequential
