@@ -1,0 +1,84 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+const GarbageCollector = require(ReplicatedStorage.LuTorch.GarbageCollector)
+
+local neuron = {}
+neuron.__index = neuron
+
+export type Neuron = typeof(neuron)
+
+function neuron.new(linear , weights : {number}, bias : number)
+	if weights then
+		assert(#weights == linear.inputamount, "the number of weights didnt match the input amount")
+	end
+	local self = setmetatable({}, neuron)
+	
+	self.linear = linear
+	
+	self.weights = weights or {}
+	self.bias = bias or 0
+	
+	if weights == nil then
+		for i=1,self.linear.inputamount do
+			local limit = math.sqrt(6 / linear.inputamount)
+			local weight = Random.new():NextNumber(-limit, limit)
+			
+			self.weights[i] = weight--1
+		end
+	end
+	
+	self.lastinput = nil :: {number}
+	self.lastoutput = nil :: number?
+	
+	self.inputneurons = {} :: {Neuron}
+	self.outputneurons = {} :: {Neuron}
+	
+	self.weightgradients = {}
+	self.biasgradient = 0 :: number
+	self.inputgradients = {}
+	
+	return self
+end
+
+function neuron:Destroy()
+	GarbageCollector.clean(self)
+end
+
+function neuron:calculate(input : {number}, train : boolean)
+	local sum = self.bias
+
+	for i,num in input do
+		sum += num * self.weights[i]
+	end
+
+	if train then
+		self.lastinput = input
+		self.lastoutput = sum
+	end
+	
+	return sum
+end
+
+function neuron:backward(gradient)
+	self.biasgradient = gradient
+	for i,weight in self.weights do
+		self.weightgradients[i] = gradient * self.lastinput[i]
+		self.inputgradients[i] = gradient * weight
+	end
+	return self.inputgradients
+end
+
+function neuron:step(lr)
+	for i,weight in self.weights do
+		local weightgrad = self.weightgradients[i]
+		
+		self.weights[i] = weight - lr*weightgrad
+	end
+	self.bias = self.bias - (lr*self.biasgradient)
+	
+	self.weightgradients = {}
+	self.biasgradient = 0
+	self.inputgradients = {}
+end
+
+return neuron
