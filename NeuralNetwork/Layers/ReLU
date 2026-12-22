@@ -1,0 +1,46 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+const GarbageCollector = require(ReplicatedStorage.LuTorch.GarbageCollector)
+
+local relu = {}
+relu.__index = relu
+
+export type ReLU = typeof(relu)
+
+function relu.new()
+	local self = setmetatable({}, relu)
+	self.lastinput = {}
+	
+	return self
+end
+
+function relu:Destroy()
+	GarbageCollector.clean(self)
+end
+
+function relu:calculate(input : {number})
+	local output = {}
+	
+	for i,v in input do
+		local singleoutput = math.max(0, v)
+		table.insert(output, singleoutput)
+	end
+
+	self.lastinput = input
+
+	return output	
+end
+
+function relu:backward(gradients : {number})
+	local newgradients = gradients
+	
+	for i,gradient in newgradients do
+		if self.lastinput[i] < 0 then
+			newgradients[i] = 0
+		end
+	end
+	
+	return newgradients
+end
+
+return relu :: ReLU
