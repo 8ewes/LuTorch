@@ -22,7 +22,7 @@ local model = NN.Sequential({
     NN.Linear(2, 8),
     NN.LeakyReLU(),
     NN.Linear(8, 1),
-}, 0.01)
+}, 0.01) --Neural network architecture, followed with the learning rate at the end.
 
 -- Forward propagation
 local output = model:forward({1, 2})
@@ -58,4 +58,4 @@ After spending months studying neural networks, reinforcement learning, and AI, 
 
 ## Author
 
-Developed by Nicholas Chou.
+Nicholas Chou.
