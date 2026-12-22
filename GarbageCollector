@@ -1,0 +1,21 @@
+local module = {}
+
+function module.clean(obj)
+	if type(obj) == "table" then
+		if obj.Connections then
+			for _,con in obj.Connections do
+				if con then
+					con:Disconnect()
+					con = nil
+				end
+			end
+		end
+		
+		for k, v in pairs(obj) do
+			obj[k] = nil
+		end
+		
+	end
+end
+
+return module
