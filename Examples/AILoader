@@ -1,0 +1,103 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+const ServerStorage = game:GetService("ServerStorage")
+
+const NeuralNetwork = require(ReplicatedStorage.LuTorch.NeuralNetwork)
+const NPC = require(ServerStorage.Services.NPC)
+
+const GarbageCollector = require(ReplicatedStorage.Services.GarbageCollector)
+
+
+local ailoader = {}
+
+
+function ailoader.init()
+	task.wait(.75)
+	local nn = NeuralNetwork.Sequential({
+		NeuralNetwork.Linear(5,16),
+		NeuralNetwork.LeakyReLU(),
+		NeuralNetwork.Linear(16,6),
+	}, .05)
+	local targetnn = NeuralNetwork.Clone(nn)
+	
+	local npcs = {}
+	
+	for i=1,1 do
+		
+		
+		local npc = ReplicatedStorage.Assets.NPC:Clone()
+		npc.Parent = workspace
+		npc.HumanoidRootPart.CFrame = workspace.Map.Spawn.CFrame * CFrame.new(0,2.5,0)
+		npc.Humanoid.WalkSpeed = 12
+
+		local bc = BrickColor.Random()
+		for _,v in npc:GetChildren() do
+			if v:IsA("BasePart") then
+				v.BrickColor = bc
+			end
+		end
+	
+		local npcobj = NPC.new(npc, nn, targetnn)
+		npcs[npc] = npcobj
+		task.spawn(function()
+			npcobj:restart()
+			npcobj:start()
+		end)
+		
+	end
+	
+	
+	local wins = 0
+	local loss = 0
+	
+	game.ReplicatedStorage.Assets.Event.Event:Connect(function(msg)
+		if msg == "Success" then
+			wins += 1
+			print(wins)
+			if wins == 100000 then
+				game.ReplicatedStorage.Assets.Sky:Clone().Parent = game.Lighting
+				workspace.Baseplate.BrickColor = BrickColor.new("Dark red")
+				
+				for npc,obj in npcs do
+					obj.alive = false
+					npc:Destroy()
+					GarbageCollector.clean(obj)
+				end
+				
+				local npc = ReplicatedStorage.Assets.NPC:Clone()
+				npc.Parent = workspace
+				npc.HumanoidRootPart.CFrame = workspace.Map.Spawn.CFrame * CFrame.new(0,2.5,0)
+
+				local bc = BrickColor.new("New Yeller")
+				for _,v in npc:GetChildren() do
+					if v:IsA("BasePart") then
+						v.BrickColor = bc
+					end
+				end
+				
+				task.wait(1)
+				local npcobj = NPC.new(npc, nn, nil, true)
+				task.spawn(function()
+					npcobj:start()
+				end)
+			end
+		elseif msg == "MSELoss" then
+			loss += 1
+			--print(loss)
+			if loss == 500 then
+				--print("RESET")
+				--NeuralNetwork.Destroy(targetnn)
+				targetnn = nil
+				targetnn = NeuralNetwork.Clone(nn)
+				for npc,obj in npcs do
+					npcs[npc].targetnn = targetnn
+				end
+				loss = 0
+			end
+		end
+	end)
+	
+	
+end
+
+
+return ailoader
