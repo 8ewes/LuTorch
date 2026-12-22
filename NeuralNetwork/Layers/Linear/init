@@ -1,0 +1,83 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+const Neuron = require(script.Neuron)
+const GarbageCollector = require(ReplicatedStorage.LuTorch.GarbageCollector)
+
+local linear = {}
+linear.__index = linear
+
+export type Linear = typeof(linear)
+
+function linear.new(inputamount, outputamount)
+	assert(inputamount and outputamount)
+	local self = setmetatable({}, linear)
+
+	self.inputamount = inputamount
+	self.outputamount = outputamount
+
+	self.neurons = {}
+
+	for i=1,outputamount do
+		table.insert(self.neurons, Neuron.new(self, nil, nil))
+	end
+
+	return self
+end
+
+function linear:Destroy()
+	for _,neuron in self.neurons do
+		neuron:Destroy()
+	end
+	GarbageCollector.clean(self)
+end
+
+function linear.clone2(toclone)
+	local self = setmetatable({}, linear)
+	self.inputamount = toclone.inputamount
+	self.outputamount = toclone.outputamount
+	self.neurons = {}
+	for _,neuron in toclone.neurons do
+		table.insert(self.neurons, Neuron.new(self, table.clone(neuron.weights), neuron.bias))
+	end
+	return self
+end
+
+function linear:clone()
+	return linear.clone2(self)
+end
+
+function linear:calculate(input : {number}, train :boolean)
+	assert(#input == self.inputamount, "Input amount mismatch")
+
+	local output = {}
+
+	for i,neuron in self.neurons do
+		output[i] = neuron:calculate(input, train)
+	end
+
+	assert(#output == self.outputamount)
+
+	return output
+end
+
+function linear:backward(gradients : {number})
+	assert(#gradients == #self.neurons, "gradients amount mismatches with neurons")
+	
+	local newgradients = {}
+	
+	
+	for i,neuron in self.neurons do
+		local gradient = gradients[i]
+		local inputgradients = neuron:backward(gradient)
+		
+		for i2,inputgradient in inputgradients do
+			if not newgradients[i2] then newgradients[i2] = 0 end
+			newgradients[i2] += inputgradient
+		end
+	end
+	
+	return newgradients
+end
+
+
+return linear :: Linear
