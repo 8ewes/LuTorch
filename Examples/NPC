@@ -1,0 +1,554 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+const NeuralNetwork = require(ReplicatedStorage.LuTorch.NeuralNetwork)
+
+local npc = {}
+npc.__index = npc
+
+
+function npc.new(char, nn : any?, targetnn : any?, test)
+	assert(nn and char)
+
+	local self = setmetatable({}, npc)
+
+	self.char = char
+	self.hrp = self.char.HumanoidRootPart
+	self.hum = self.char.Humanoid
+	self.nn = nn
+	self.targetnn = targetnn
+	self.test = test
+	self.alive = true
+	
+	
+	self.steps = {}
+	self.allsteps = {}
+	self.specialsteps = {}
+	
+	
+	self.holdingbox = false
+	self.lastaction = nil :: string
+	
+	self.animtrack = nil :: AnimationTrack
+
+	return self
+end
+
+
+function npc:getstate()
+	local table1 = {
+		relativegoalx = (self.hrp.Position.X - workspace.Map.End.Position.X) / 60,
+		relativegoalz = (self.hrp.Position.Z - workspace.Map.End.Position.Z) / 52,
+
+		relativeboxx = if self.holdingbox then 0
+			else (self.hrp.Position.X - workspace.Map.Box.Position.X) / 60,
+
+		relativeboxz = if self.holdingbox then 0
+			else (self.hrp.Position.Z - workspace.Map.Box.Position.Z) / 52,
+
+		holdingbox = if self.holdingbox then 1 else 0,
+	}
+
+	local table2 = {
+		table1.relativegoalx,
+		table1.relativegoalz,
+		table1.relativeboxx,
+		table1.relativeboxz,
+		table1.holdingbox,
+	}
+
+	return table1, table2
+end
+
+
+function npc:getaction(outputs, epsilon)
+	local highestindex = table.find(outputs, math.max(unpack(outputs)))
+
+	local actions = {
+		[1] = "X+",
+		[2] = "X-",
+		[3] = "Z+",
+		[4] = "Z-",
+		[5] = "PICKUP",
+		[6] = "DROP",
+	}
+
+	if math.random() < epsilon then
+		local available = {}
+
+		for i, num in outputs do
+			if num ~= -math.huge then
+				table.insert(available, i)
+			end
+		end
+
+		highestindex = available[math.random(1, #available)]
+	end
+
+	return actions[highestindex], highestindex
+end
+
+
+function npc:pickup()
+	if self.holdingbox then return end
+
+	local box = workspace.Map:FindFirstChild("Box")
+	
+
+	
+	
+	local difference = self.hrp.Position - box.Position
+	local dist = Vector2.new(difference.X, difference.Z).Magnitude
+
+	if dist <= 5 then
+		local tool = ReplicatedStorage.Assets.BoxTool:Clone()
+		tool.Parent = self.char
+		self.animtrack = self.hum.Animator:LoadAnimation(ReplicatedStorage.Assets.BoxHold)
+		self.animtrack:Play()
+
+		box.Transparency = 1
+		box.CanCollide = false
+		box.CanTouch = false
+		box.CanQuery = false
+
+		self.holdingbox = true
+	else
+		print(dist.." was too far")
+	end
+end
+
+
+function npc:drop()
+	print("dropped with no box")
+	if not self.holdingbox then return end
+	if self.animtrack then
+		self.animtrack:Stop()
+		self.animtrack:Destroy()
+		self.animtrack = nil
+	end
+	if self.char:FindFirstChild("BoxTool") then
+		self.char.BoxTool:Destroy()
+	end
+
+	local box = workspace.Map.Box
+
+	box.CFrame = (
+		self.hrp.CFrame + self.hrp.CFrame.LookVector * 2.5
+	) * CFrame.new(0, -1, 0)
+
+	box.Anchored = true
+	box.Transparency = 0
+	box.CanQuery = true
+	box.CanTouch = true
+	box.CanCollide = false
+
+	self.holdingbox = false
+	print("dropped")
+end
+
+
+function npc:executeaction(action)
+	if action == "X+" then
+		self.hum:MoveTo(self.hrp.Position + Vector3.new(2, 0, 0))
+		self.hum.MoveToFinished:Wait()
+
+	elseif action == "X-" then
+		self.hum:MoveTo(self.hrp.Position + Vector3.new(-2, 0, 0))
+		self.hum.MoveToFinished:Wait()
+
+	elseif action == "Z+" then
+		self.hum:MoveTo(self.hrp.Position + Vector3.new(0, 0, 2))
+		self.hum.MoveToFinished:Wait()
+
+	elseif action == "Z-" then
+		self.hum:MoveTo(self.hrp.Position + Vector3.new(0, 0, -2))
+		self.hum.MoveToFinished:Wait()
+
+	elseif action == "PICKUP" then
+		self:pickup()
+		task.wait(.5)
+	elseif action == "DROP" then
+		self:drop()
+		task.wait(.5)
+	else
+		error("action doesnt exist")
+	end
+
+	self.lastaction = action
+end
+
+
+function npc:calculatereward(olddistance, washoldingbox)
+
+	for _, fencepart in workspace.Map.Fence:GetChildren() do
+		for _, part in workspace:GetPartsInPart(fencepart) do
+			if part:IsDescendantOf(self.char) then
+				return -1
+			end
+
+			if not self.holdingbox and part == workspace.Map.Box then
+				return -1
+			end
+
+		end
+	end
+
+	if self.lastaction == "DROP" then
+		
+		if washoldingbox then
+			for _, part in workspace:GetPartsInPart(workspace.Map.End) do
+				if part == workspace.Map.Box then
+					print("reward, successful drop")
+					return 1
+				end
+			end
+			print("distance reward, missed drop")
+			
+			local distance = (workspace.Map.Box.Position - workspace.Map.End.Position).Magnitude
+			return -math.clamp(distance / 10, 0.1, .3)
+		end
+		
+		print("punish, unneccessary drop")
+		return -.25
+
+	elseif self.lastaction == "PICKUP" then
+
+		if not washoldingbox and self.holdingbox then
+			local timespickedup = 0
+
+			for _, v in self.steps do
+				if v.action == "PICKUP"
+					and v.input[5] == 0
+					and v.newinput[5] == 1 then
+
+					timespickedup += 1
+				end
+			end
+
+			return math.max(0.75 - (timespickedup * 0.15), -0.25)
+		end
+
+		return -0.25
+
+	else
+
+		local target = if self.holdingbox
+			then workspace.Map.End
+			else workspace.Map.Box
+
+		local newdistance = (self.hrp.Position - target.Position).Magnitude
+		local difference = olddistance - newdistance
+
+		return math.clamp(
+			(difference * 0.1) - 0.05,
+			-0.1,
+			0.1
+		)
+
+	end
+end
+
+
+function npc:gettargetvalues(outputs, actionindex, reward, stateprime)
+	local targetvalues = table.clone(outputs)
+
+	if reward == 1 or reward == -1 then
+
+		targetvalues[actionindex] = reward
+
+	else
+
+		local newoutputs = self.targetnn:forward(stateprime, false)
+
+		targetvalues[actionindex] =
+			reward + 0.5 * math.max(unpack(newoutputs))
+
+	end
+
+	return targetvalues
+end
+
+
+function npc:restart()
+	self.hrp.CFrame = workspace.Map.Spawn.CFrame * CFrame.new(0, 2.5, 0)
+
+	self.hrp.AssemblyLinearVelocity = Vector3.zero
+	self.hrp.AssemblyAngularVelocity = Vector3.zero
+
+	local box = workspace.Map:FindFirstChild("Box")
+
+	if not box then
+		box = workspace.Map.BoxSpawn:Clone()
+		box.Name = "Box"
+		box.Parent = workspace.Map
+	end
+
+	box.CFrame = workspace.Map.BoxSpawn.CFrame
+	box.Transparency = 0
+	box.Anchored = true
+	box.CanQuery = true
+	box.CanTouch = true
+	box.CanCollide = false
+
+	self.holdingbox = false
+	self.lastaction = nil
+	if self.animtrack then
+		self.animtrack:Stop()
+		self.animtrack:Destroy()
+		self.animtrack = nil
+	end
+	if self.char:FindFirstChild("BoxTool") then
+		self.char:FindFirstChild("BoxTool"):Destroy()
+	end
+end
+
+
+function npc:replaysteps()
+	for i = 1, 500 do
+		local step = self.steps[math.random(1, #self.steps)]
+
+		local outputs = self.nn:forward(step.input)
+
+		local targetvalues = self:gettargetvalues(
+			outputs,
+			step.actionindex,
+			step.reward,
+			step.newinput
+		)
+
+		NeuralNetwork.MSELoss(self.nn, targetvalues)
+
+		game.ReplicatedStorage.Assets.Event:Fire("MSELoss")
+	end
+	
+	for _,tab in {self.allsteps, self.specialsteps} do
+		if #tab <= 0 then continue end
+		for i = 1, 100 do
+			local step = tab[math.random(1, #tab)]
+
+			local outputs = self.nn:forward(step.input)
+
+			local targetvalues = self:gettargetvalues(
+				outputs,
+				step.actionindex,
+				step.reward,
+				step.newinput
+			)
+
+			NeuralNetwork.MSELoss(self.nn, targetvalues)
+
+			game.ReplicatedStorage.Assets.Event:Fire("MSELoss")
+		end
+	end
+end
+
+
+function npc:displayreward(reward)
+	for _, v in self.char.Head:GetDescendants() do
+		if v.Name == "RewardGui" then
+			v:Destroy()
+		end
+	end
+
+	local billboardGui = Instance.new("BillboardGui")
+
+	billboardGui.Name = "RewardGui"
+	billboardGui.Active = true
+	billboardGui.AlwaysOnTop = true
+	billboardGui.ClipsDescendants = true
+	billboardGui.ExtentsOffsetWorldSpace = Vector3.new(0, 10, 0)
+	billboardGui.LightInfluence = 1
+	billboardGui.Size = UDim2.fromScale(3, 3)
+	billboardGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local textLabel = Instance.new("TextLabel")
+
+	textLabel.Name = "TextLabel"
+	textLabel.BackgroundTransparency = 1
+	textLabel.FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json")
+	textLabel.Size = UDim2.fromScale(1, 1)
+	textLabel.TextScaled = true
+
+	local uIStroke = Instance.new("UIStroke")
+
+	uIStroke.Parent = textLabel
+	textLabel.Parent = billboardGui
+	billboardGui.Parent = self.char.Head
+
+	textLabel.Text = tostring(math.floor(reward * 100) / 100)
+
+	textLabel.TextColor3 = if reward > 0
+		then Color3.fromRGB(0, 255, 0)
+		else Color3.fromRGB(255, 0, 0)
+
+	if reward == 0 then
+		textLabel.TextColor3 = Color3.fromRGB(128, 128, 128)
+	end
+
+	game.Debris:AddItem(billboardGui, 1)
+end
+function npc:isoscillating()
+	local n = #self.steps
+	if n < 6 then return false end
+
+	local a = self.steps[n].action
+	local b = self.steps[n - 1].action
+
+	local opposites = {
+		["X+"] = "X-",
+		["X-"] = "X+",
+		["Z+"] = "Z-",
+		["Z-"] = "Z+",
+	}
+
+	if opposites[a] ~= b then return false end
+
+	return a == self.steps[n - 2].action
+		and a == self.steps[n - 4].action
+		and b == self.steps[n - 3].action
+		and b == self.steps[n - 5].action
+end
+
+function npc:mask(outputs)
+	local masked = {}
+	
+	for i,num in outputs do
+		local val = num
+		if i == 6 and not self.holdingbox then
+			val = -math.huge
+		elseif i == 5 and self.holdingbox then
+			val = -math.huge
+		end	
+		masked[i] = val
+	end
+	return masked
+end
+
+function npc:start()
+	local epsilon = 0
+	local step = 1
+
+	local bb = game.ReplicatedStorage.Assets.BillboardGui:Clone()
+
+	bb.Parent = self.char.Head
+
+	local texts = {
+		bb.XPlus,
+		bb.XMinus,
+		bb.ZPlus,
+		bb.ZMinus,
+		bb.Pickup,
+		bb.Dropoff,
+	}
+
+	while self.alive do
+
+		local state, input = self:getstate()
+
+
+		local outputs = self.nn:forward(input, false)
+		outputs = self:mask(outputs)
+		local action, actionindex = self:getaction(outputs, epsilon)
+
+		if self.test then
+			print(unpack(outputs))
+		end
+
+
+		local washoldingbox = self.holdingbox
+
+		local target = if washoldingbox
+			then workspace.Map.End
+			else workspace.Map.Box
+
+		local olddistance = (self.hrp.Position - target.Position).Magnitude
+
+
+		for i, output in outputs do
+
+			texts[i].Text = tostring(math.floor(output * 100) / 100)
+
+			if i == actionindex then
+				texts[i].BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+			else
+				texts[i].BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+			end
+
+		end
+
+
+		self:executeaction(action)
+
+
+		local stateprime, newinput = self:getstate()
+
+		local reward = self:calculatereward(
+			olddistance,
+			washoldingbox
+		)
+
+		self:displayreward(reward)
+
+
+		if not self.test then
+
+			local experience = {
+				input = input,
+				action = action,
+				actionindex = actionindex,
+				reward = reward,
+				newinput = newinput,
+			}
+
+			table.insert(self.steps, experience)
+			table.insert(self.allsteps, experience)
+
+			if action == "PICKUP" or action == "DROP" then
+				table.insert(self.specialsteps, experience)
+			end
+
+			local currentoutputs = self.nn:forward(input)
+
+			local targetvalues = self:gettargetvalues(
+				currentoutputs,
+				actionindex,
+				reward,
+				newinput
+			)
+
+			NeuralNetwork.MSELoss(self.nn, targetvalues)
+
+			game.ReplicatedStorage.Assets.Event:Fire("MSELoss")
+
+			if self:isoscillating() then
+
+				epsilon += 0.1
+			end
+		end
+
+		if reward == 1 then
+			game.ReplicatedStorage.Assets.Event:Fire("Success")
+		end
+
+		if reward == -1 or reward == 1 or step >= 200 then
+
+			self:restart()
+
+			if not self.test then
+				self:replaysteps()
+				self.steps = {}
+				epsilon = 0
+			end
+
+			step = 1
+
+		else
+
+			step += 1
+
+		end
+
+		task.wait()
+	end
+end
+
+
+return npc
