@@ -1,10 +1,61 @@
 # LuTorch
 
-An independent, modular neural network framework built from scratch in Luau.
+An independent, modular neural network framework built from scratch in Luau, designed for machine learning applications within Roblox without external machine learning libraries.
 
-- Custom forward propagation and backpropagation
-- Gradient descent and parameter optimization
-- Customizable neural network architectures
-- Deep reinforcement learning demonstration within Roblox
+## Features
 
-Build, train, and experiment with your own intelligent agents directly within Roblox, without relying on external machine learning libraries.
+- Customizable sequential neural network architectures
+- Fully connected linear layers
+- ReLU and LeakyReLU activation functions
+- Forward propagation and backpropagation
+- Mean squared error and gradient descent
+- Neural network cloning
+- Deep reinforcement learning demonstration
+
+## Quick Start
+
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local NN = require(ReplicatedStorage.LuTorch.NeuralNetwork)
+
+local model = NN.Sequential({
+    NN.Linear(2, 8),
+    NN.LeakyReLU(),
+    NN.Linear(8, 1),
+}, 0.01)
+
+-- Forward propagation
+local output = model:forward({1, 2})
+
+-- Backpropagation and parameter optimization
+NN.MSELoss(model, {3})
+```
+
+## Autonomous NPC Demonstration
+
+To demonstrate LuTorch's capabilities, I created an autonomous NPC that learns to complete four consecutive tasks:
+
+1. Navigate toward a box.
+2. Pick up the box.
+3. Transport the box to a designated destination.
+4. Place the box at the destination.
+
+The agent uses a custom Deep Q-learning implementation that integrates environmental observations, action selection, reward calculation, and neural network training.
+
+### Reinforcement Learning Features
+
+- Experience replay
+- Target networks
+- Reward shaping
+- Action masking
+- Oscillation detection
+- Reward exploitation mitigation
+
+Navigation decisions are learned through experience rather than programmed using Roblox's built-in pathfinding service.
+
+## Why 
+After spending months studying neural networks, reinforcement learning, and AI, I wanted to bring some of the ideas I once thought were impossible to life. Instead of using existing machine learning libraries, I challenged myself to build my own framework from scratch and apply everything I had learned to something I was already passionate about: Roblox development.
+
+## Author
+
+Developed by Nicholas Chou.
