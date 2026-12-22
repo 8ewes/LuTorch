@@ -1,0 +1,58 @@
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+const GarbageCollector = require(ReplicatedStorage.LuTorch.GarbageCollector)
+
+
+local leakyrelu = {}
+leakyrelu.__index = leakyrelu
+
+export type LeakyReLU = typeof(leakyrelu)
+
+function leakyrelu.new(alpha : number?)
+	local self = setmetatable({}, leakyrelu)
+	self.lastinput = {}
+	self.alpha = alpha or 0.01
+
+	return self
+end
+
+function leakyrelu:Destroy()
+	GarbageCollector.clean(self)
+end
+
+function leakyrelu.clone2(toclone)
+	local self = setmetatable({}, leakyrelu)
+	self.alpha = toclone.alpha
+	return self
+end
+
+function leakyrelu:clone()
+	return leakyrelu.clone2(self)
+end
+
+function leakyrelu:calculate(input : {number})
+	local output = {}
+
+	for i,v in input do
+		local singleoutput = if v > 0 then v else self.alpha * v
+		table.insert(output, singleoutput)
+	end
+
+	self.lastinput = input
+
+	return output
+end
+
+function leakyrelu:backward(gradients : {number})
+	local newgradients = gradients
+
+	for i,gradient in newgradients do
+		if self.lastinput[i] <= 0 then
+			newgradients[i] = gradient * self.alpha
+		end
+	end
+
+	return newgradients
+end
+
+return leakyrelu :: LeakyReLU
