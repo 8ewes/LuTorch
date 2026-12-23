@@ -42,6 +42,10 @@ To demonstrate LuTorch's capabilities, I created an autonomous NPC that learns t
 
 The agent uses a custom Deep Q-learning implementation that integrates environmental observations, action selection, reward calculation, and neural network training.
 
+![LuTorch NPC Demonstration](demo.png)
+
+[Watch the demonstration video](https://youtu.be/grDDwP4VF4w)
+
 ### Reinforcement Learning Features
 
 - Experience replay
